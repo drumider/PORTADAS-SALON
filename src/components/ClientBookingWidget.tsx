@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion } from 'motion/react';
 import { 
   Scissors, 
   User, 
@@ -17,7 +17,13 @@ import {
   AlertCircle,
   ChevronDown,
   Hand,
-  CalendarRange
+  CalendarRange,
+  Lock,
+  Paintbrush,
+  Wind,
+  Heart,
+  Award,
+  Sun
 } from 'lucide-react';
 import { Service, Stylist, Appointment } from '../types';
 import { SERVICES, STYLISTS, SERVICE_CATEGORIES, TIME_SLOTS } from '../constants';
@@ -46,9 +52,9 @@ export const ClientBookingWidget: React.FC<ClientBookingWidgetProps> = ({
   externalSelectedService,
   onSaveAppointment
 }) => {
-  // Selection State - default to classic Blower Corto
+  // Selection State - mandatory explicit selection (null until user chooses or externalSelectedService is passed)
   const [selectedService, setSelectedService] = useState<Service | null>(() => {
-    return SERVICES.find(s => s.name === 'Blower Corto') || SERVICES.find(s => s.id === '03') || SERVICES[0] || null;
+    return externalSelectedService || null;
   });
   const [selectedOptionId, setSelectedOptionId] = useState<string>('');
   const [selectedStylist, setSelectedStylist] = useState<Stylist | null>(STYLISTS[0] || null);
@@ -71,6 +77,17 @@ export const ClientBookingWidget: React.FC<ClientBookingWidgetProps> = ({
   const [bookingError, setBookingError] = useState<string | null>(null);
   const [confirmedAppointment, setConfirmedAppointment] = useState<any | null>(null);
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
+  const [highlightServiceStep, setHighlightServiceStep] = useState<boolean>(false);
+
+  // Lock background scroll when Service Picker Modal is open
+  useEffect(() => {
+    if (!isServiceModalOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isServiceModalOpen]);
 
   // React to external service selection (e.g. clicking Agendar in catalog)
   useEffect(() => {
@@ -369,12 +386,73 @@ export const ClientBookingWidget: React.FC<ClientBookingWidgetProps> = ({
     }
   };
 
+  const openServicePicker = (category: string = 'Todos') => {
+    setModalCategory(category);
+    setModalSearch('');
+    setIsServiceModalOpen(true);
+    setHighlightServiceStep(false);
+    setBookingError(null);
+  };
+
   const handleReset = () => {
     setConfirmedAppointment(null);
+    setSelectedService(null);
+    setSelectedOptionId('');
     setBookingTime('');
     setCustomNote('');
     setBookingError(null);
   };
+
+  const CATEGORY_QUICK_ITEMS = useMemo(() => [
+    {
+      category: 'Cortes y Peinados',
+      shortLabel: 'Cortes y Blower',
+      hint: 'Blower · Corte · Peinado',
+      icon: Scissors
+    },
+    {
+      category: 'Alisados y Keratinas',
+      shortLabel: 'Alisados / Keratina',
+      hint: 'Keratina · Botox · Alisado',
+      icon: Wind
+    },
+    {
+      category: 'Coloración y Tintes',
+      shortLabel: 'Tintes y Balayage',
+      hint: 'Color · Mechas · Balayage',
+      icon: Paintbrush
+    },
+    {
+      category: 'Tratamientos Capilares',
+      shortLabel: 'Tratamientos',
+      hint: 'Kérastase · Detox · Ampollas',
+      icon: Sparkles
+    },
+    {
+      category: 'Manicure y Pedicure',
+      shortLabel: 'Manicure y Pedicure',
+      hint: 'Gel · Acrílico · Spa',
+      icon: Hand
+    },
+    {
+      category: 'Depilación y Rostro',
+      shortLabel: 'Cejas y Rostro',
+      hint: 'Cejas · Depilación · Facial',
+      icon: Sun
+    },
+    {
+      category: 'Maquillaje y Masajes',
+      shortLabel: 'Maquillaje / Masajes',
+      hint: 'Social · Novia · Relajante',
+      icon: Heart
+    },
+    {
+      category: 'Paquetes y Promociones',
+      shortLabel: 'Paquetes y Promos',
+      hint: 'Combos y promociones',
+      icon: Award
+    }
+  ], []);
 
   return (
     <div className="w-full bg-[#121214] border border-gold-champagne/25 shadow-2xl relative overflow-hidden rounded-sm">
@@ -503,35 +581,149 @@ export const ClientBookingWidget: React.FC<ClientBookingWidgetProps> = ({
             </motion.div>
           )}
 
-          {/* 1. SERVICIO SELECTOR (Compact Card / Modal Trigger) */}
-          <div className="space-y-1">
-            <label className="text-[10px] uppercase tracking-widest text-gold-champagne/80 font-mono font-medium block">
-              1. Tratamiento o Servicio:
-            </label>
-            
-            <button
-              type="button"
-              onClick={() => setIsServiceModalOpen(true)}
-              className="w-full p-2.5 bg-[#1a1a1e] hover:bg-[#222228] active:bg-[#26262e] border border-gold-champagne/40 hover:border-gold-champagne rounded transition-all text-left flex items-center justify-between gap-3 group"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-7 h-7 rounded bg-gold-champagne/10 border border-gold-champagne/30 flex items-center justify-center text-gold-champagne shrink-0">
-                  <Scissors className="w-3.5 h-3.5" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs text-white font-medium truncate group-hover:text-gold-champagne transition-colors">
-                    {effectiveServiceName || 'Selecciona un servicio...'}
-                  </p>
-                  <p className="text-[10px] text-gray-400 font-mono mt-0.5">
-                    {effectivePrice} · {formatDurationText(effectiveDurationMinutes)}
-                  </p>
+          {/* 1. SERVICIO SELECTOR (Prominent Mandatory Selector + Category Quick Grid) */}
+          <div
+            id="step-1-service-selector"
+            className={`space-y-2.5 p-3 sm:p-4 rounded-md border-2 transition-all ${
+              !selectedService
+                ? highlightServiceStep
+                  ? 'bg-amber-950/35 border-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.28)]'
+                  : 'bg-[#171513] border-gold-champagne/80 shadow-[0_0_20px_rgba(212,175,55,0.12)]'
+                : 'bg-[#161518] border-emerald-500/50'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs sm:text-sm uppercase tracking-wider text-white font-serif-luxury font-semibold flex items-center gap-2">
+                <span className="w-5 h-5 rounded-full bg-gold-champagne text-dark-bg font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
+                  1
+                </span>
+                <span>¿Qué servicio deseas agendar?</span>
+              </label>
+
+              {!selectedService ? (
+                <span className="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 bg-amber-500/20 text-amber-300 border border-amber-400/60 rounded animate-pulse">
+                  * Obligatorio
+                </span>
+              ) : (
+                <span className="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 bg-emerald-950/80 text-emerald-300 border border-emerald-500/50 rounded flex items-center gap-1">
+                  <CheckCircle className="w-3 h-3" />
+                  Seleccionado
+                </span>
+              )}
+            </div>
+
+            {!selectedService ? (
+              <div className="space-y-3">
+                <p className="text-[11px] sm:text-xs text-amber-100/90 leading-relaxed bg-black/40 border border-gold-champagne/25 px-3 py-2 rounded">
+                  Elige primero el servicio exacto que necesitas (<strong className="text-gold-champagne">Blower, Corte, Color/Balayage, Keratina, Manicure, etc.</strong>). Cada servicio reserva un tiempo diferente (de 30 min a más de 3 horas).
+                </p>
+
+                {/* Primary Big Trigger Button */}
+                <button
+                  type="button"
+                  onClick={() => openServicePicker('Todos')}
+                  className="w-full p-3.5 sm:p-4 bg-gradient-to-r from-[#262018] via-[#211c16] to-[#1a1816] hover:from-[#30281d] hover:to-[#24201b] border-2 border-gold-champagne rounded-md transition-all text-left flex items-center justify-between gap-3 group cursor-pointer shadow-lg"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-md bg-gold-champagne text-dark-bg flex items-center justify-center shrink-0 shadow">
+                      <Search className="w-5 h-5 stroke-[2.2]" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm sm:text-base text-white font-semibold group-hover:text-gold-champagne transition-colors leading-tight">
+                        Toca aquí para elegir o buscar tu servicio
+                      </p>
+                      <p className="text-[11px] text-gray-300 font-mono mt-0.5">
+                        Ver los {SERVICES.length} servicios con precio y duración real
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 text-[10px] sm:text-xs text-dark-bg font-mono font-bold uppercase bg-gold-champagne px-3 py-2 rounded shrink-0">
+                    <span>Elegir</span>
+                    <ChevronRight className="w-4 h-4" />
+                  </div>
+                </button>
+
+                {/* Quick Category Buttons Grid */}
+                <div className="space-y-1.5">
+                  <span className="text-[10px] uppercase tracking-widest text-gold-champagne/90 font-mono block">
+                    O elige directamente por tipo de servicio:
+                  </span>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {CATEGORY_QUICK_ITEMS.map((item) => {
+                      const IconComp = item.icon;
+                      return (
+                        <button
+                          key={item.category}
+                          type="button"
+                          onClick={() => openServicePicker(item.category)}
+                          className="p-2.5 bg-[#1e1d22] hover:bg-[#28241e] border border-white/15 hover:border-gold-champagne rounded text-left transition-all flex flex-col gap-1 cursor-pointer group"
+                        >
+                          <div className="flex items-center justify-between">
+                            <IconComp className="w-4 h-4 text-gold-champagne group-hover:scale-110 transition-transform" />
+                            <ChevronRight className="w-3.5 h-3.5 text-gray-500 group-hover:text-gold-champagne" />
+                          </div>
+                          <span className="text-xs font-semibold text-white group-hover:text-gold-champagne leading-tight">
+                            {item.shortLabel}
+                          </span>
+                          <span className="text-[9px] text-gray-400 font-mono leading-tight truncate">
+                            {item.hint}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
-              <div className="flex items-center gap-1 text-[10px] text-gold-champagne font-mono uppercase bg-gold-champagne/10 px-2 py-1 rounded shrink-0">
-                <span>Cambiar</span>
-                <ChevronDown className="w-3 h-3" />
+            ) : (
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => openServicePicker(selectedService.category || 'Todos')}
+                  className="w-full p-3.5 bg-[#1e1d22] hover:bg-[#25242b] border border-gold-champagne/60 hover:border-gold-champagne rounded-md transition-all text-left flex flex-col sm:flex-row sm:items-center justify-between gap-3 group cursor-pointer"
+                >
+                  <div className="flex items-start sm:items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-md bg-gold-champagne/15 border border-gold-champagne/50 flex items-center justify-center text-gold-champagne shrink-0">
+                      <Scissors className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <span className="text-[9px] uppercase tracking-widest text-gold-champagne font-mono block">
+                        {selectedService.category}
+                      </span>
+                      <p className="text-sm sm:text-base text-white font-serif-luxury font-semibold leading-snug group-hover:text-gold-champagne transition-colors">
+                        {effectiveServiceName}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2 mt-1">
+                        <span className="text-xs text-gold-champagne font-mono font-bold">
+                          {effectivePrice}
+                        </span>
+                        <span className="text-gray-500">•</span>
+                        <span className="text-[11px] font-mono bg-emerald-950/70 text-emerald-300 border border-emerald-500/40 px-2 py-0.5 rounded flex items-center gap-1 font-semibold">
+                          <Clock className="w-3 h-3" />
+                          Duración: {formatDurationText(effectiveDurationMinutes)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-center gap-1 text-[10px] text-dark-bg font-mono font-bold uppercase bg-gold-champagne px-3 py-1.5 rounded shrink-0 self-end sm:self-center">
+                    <span>Cambiar servicio</span>
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  </div>
+                </button>
+
+                <div className="flex items-center justify-between text-[10px] px-1">
+                  <span className="text-gray-400 font-mono">
+                    ¿Buscabas otro servicio (tinte, keratina, uñas, corte)?
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => openServicePicker('Todos')}
+                    className="text-gold-champagne hover:underline font-mono uppercase font-bold cursor-pointer"
+                  >
+                    Ver todos
+                  </button>
+                </div>
               </div>
-            </button>
+            )}
 
             {/* Service Options (e.g. Esmaltado: Solo manos, Solo pies, Manos y pies) */}
             {selectedService?.options && selectedService.options.length > 0 && (
@@ -620,6 +812,42 @@ export const ClientBookingWidget: React.FC<ClientBookingWidgetProps> = ({
               );
             })()}
           </div>
+
+          {/* LOCK BANNER WHEN NO SERVICE IS SELECTED */}
+          {!selectedService && (
+            <div className="p-3 bg-[#1c1814] border border-amber-500/40 rounded-md flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-start gap-2.5 text-xs text-amber-200">
+                <Lock className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-bold block text-amber-300 uppercase text-[10px] tracking-wider font-mono">
+                    Pasos 2 al 5 en espera
+                  </span>
+                  <span className="text-[11px] text-gray-300">
+                    Primero selecciona tu servicio arriba para mostrar los especialistas disponibles y el tiempo exacto de tu cita.
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => openServicePicker('Todos')}
+                className="px-3 py-1.5 bg-gold-champagne hover:bg-white text-dark-bg text-[10px] font-mono font-bold uppercase rounded shrink-0 cursor-pointer transition-colors"
+              >
+                Seleccionar Servicio
+              </button>
+            </div>
+          )}
+
+          <div
+            onClick={() => {
+              if (!selectedService) {
+                setHighlightServiceStep(true);
+                setBookingError('Primero selecciona el tipo de servicio en el Paso 1 para continuar.');
+                document.getElementById('step-1-service-selector')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }
+            }}
+            className={!selectedService ? 'opacity-40 pointer-events-auto select-none space-y-4' : 'space-y-4'}
+          >
+          <div className={!selectedService ? 'pointer-events-none space-y-4' : 'space-y-4'}>
 
           {/* 2. ESPECIALISTA (Compact Chips) */}
           <div className="space-y-1">
@@ -915,48 +1143,58 @@ export const ClientBookingWidget: React.FC<ClientBookingWidgetProps> = ({
 
           {/* SUBMIT BUTTON */}
           <div className="pt-2">
-            <button
-              type="button"
-              disabled={isSubmitting}
-              onClick={() => handleSubmitBooking(true)}
-              className="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white text-xs font-bold uppercase tracking-wider rounded flex items-center justify-center gap-2 shadow-xl shadow-emerald-950/60 transition-transform cursor-pointer"
-            >
-              {isSubmitting ? (
-                <span>Guardando cita...</span>
-              ) : (
-                <>
-                  <MessageSquare className="w-4 h-4 fill-current" />
-                  <span>Confirmar Cita por WhatsApp</span>
-                </>
-              )}
-            </button>
+            {!selectedService ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setHighlightServiceStep(true);
+                  setBookingError('Obligatorio: primero elige tu servicio en el Paso 1 antes de agendar.');
+                  openServicePicker('Todos');
+                }}
+                className="w-full py-3.5 px-4 bg-amber-600/90 hover:bg-amber-500 text-white text-xs font-bold uppercase tracking-wider rounded flex items-center justify-center gap-2 shadow-xl transition-colors cursor-pointer"
+              >
+                <Scissors className="w-4 h-4" />
+                <span>Paso 1: Elige primero tu servicio para agendar</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => handleSubmitBooking(true)}
+                className="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white text-xs font-bold uppercase tracking-wider rounded flex items-center justify-center gap-2 shadow-xl shadow-emerald-950/60 transition-transform cursor-pointer"
+              >
+                {isSubmitting ? (
+                  <span>Guardando cita...</span>
+                ) : (
+                  <>
+                    <MessageSquare className="w-4 h-4 fill-current" />
+                    <span>Confirmar Cita por WhatsApp</span>
+                  </>
+                )}
+              </button>
+            )}
             
             <p className="text-center text-[9px] text-gray-400 font-mono mt-1.5">
               Sin pago por adelantado · Confirmación directa con recepción
             </p>
           </div>
 
+          </div>
+          </div>
+
         </div>
       )}
 
       {/* SERVICE PICKER MODAL / BOTTOM SHEET */}
-      <AnimatePresence>
-        {isServiceModalOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 bg-black/85 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
-            onClick={() => setIsServiceModalOpen(false)}
+      {isServiceModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/88 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setIsServiceModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg bg-[#141417] border border-gold-champagne/40 rounded-t-xl sm:rounded-lg max-h-[88vh] flex flex-col overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
           >
-            <motion.div
-              initial={{ y: '100%' }}
-              animate={{ y: 0 }}
-              exit={{ y: '100%' }}
-              transition={{ type: 'spring', damping: 25, stiffness: 220 }}
-              className="w-full max-w-lg bg-[#141417] border border-gold-champagne/30 rounded-t-xl sm:rounded-lg max-h-[85vh] flex flex-col overflow-hidden shadow-2xl"
-              onClick={(e) => e.stopPropagation()}
-            >
               {/* Modal Header */}
               <div className="p-3.5 border-b border-white/10 flex items-center justify-between bg-[#1a1a1e]">
                 <div className="flex items-center gap-2">
@@ -1016,7 +1254,7 @@ export const ClientBookingWidget: React.FC<ClientBookingWidgetProps> = ({
               </div>
 
               {/* Services List in Modal */}
-              <div className="p-3 overflow-y-auto space-y-1.5 max-h-96 custom-scrollbar">
+              <div className="p-3 overflow-y-auto space-y-1.5 flex-1 custom-scrollbar">
                 {modalFilteredServices.length === 0 ? (
                   <div className="py-8 text-center text-xs text-gray-400 font-mono">
                     No encontramos servicios para "{modalSearch}".
@@ -1032,7 +1270,7 @@ export const ClientBookingWidget: React.FC<ClientBookingWidgetProps> = ({
                           setIsServiceModalOpen(false);
                           setBookingError(null);
                         }}
-                        className={`p-2.5 rounded border transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                        className={`p-3 rounded border transition-all cursor-pointer flex items-center justify-between gap-3 ${
                           isSelected
                             ? 'bg-gold-champagne/15 border-gold-champagne text-white'
                             : 'bg-[#18181c] border-white/10 hover:border-gold-champagne/40 active:bg-[#202026]'
@@ -1040,7 +1278,7 @@ export const ClientBookingWidget: React.FC<ClientBookingWidgetProps> = ({
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
-                            <span className="text-xs text-white font-serif-luxury uppercase font-medium truncate">
+                            <span className="text-xs sm:text-sm text-white font-serif-luxury uppercase font-medium truncate">
                               {s.name}
                             </span>
                             {s.code && (
@@ -1058,8 +1296,8 @@ export const ClientBookingWidget: React.FC<ClientBookingWidgetProps> = ({
                           <span className="text-xs font-mono text-gold-champagne font-bold block">
                             {s.price}
                           </span>
-                          <span className="text-[9px] font-mono text-gray-400">
-                            {s.durationText || `${s.durationMinutes}m`}
+                          <span className="text-[10px] font-mono text-emerald-400 font-semibold">
+                            ⏱ {s.durationText || `${s.durationMinutes}m`}
                           </span>
                         </div>
                       </div>
@@ -1069,19 +1307,18 @@ export const ClientBookingWidget: React.FC<ClientBookingWidgetProps> = ({
               </div>
 
               {/* Modal Footer */}
-              <div className="p-2.5 bg-[#121214] border-t border-white/10 text-center">
+              <div className="p-2.5 bg-[#121214] border-t border-white/10 text-center shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsServiceModalOpen(false)}
-                  className="text-[11px] text-gray-400 hover:text-white uppercase font-mono tracking-wider"
+                  className="text-[11px] text-gray-400 hover:text-white uppercase font-mono tracking-wider cursor-pointer"
                 >
                   Cerrar
                 </button>
               </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
